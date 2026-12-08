@@ -1,0 +1,44 @@
+{{- $vector := dict "root" . "component" "vector" -}}
+{{- $kafka := include "telemetry-stack.name" (dict "root" . "component" "kafka") -}}
+{{- $victoria := include "telemetry-stack.name" (dict "root" . "component" "victoriametrics") -}}
+{{- if and (not .Values.victoriaMetrics.enabled) (not .Values.vector.victoriaMetricsEndpoint) -}}
+{{- fail "Set vector.victoriaMetricsEndpoint when victoriaMetrics.enabled is false" -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "telemetry-stack.name" $vector }}
+data:
+  vector.yaml: |
+    sources:
+      kafka:
+        type: kafka
+        bootstrap_servers: {{ printf "%s:9092" $kafka | quote }}
+        group_id: {{ include "telemetry-stack.name" $vector | quote }}
+        topics: [{{ .Values.kafka.topic | quote }}]
+        auto_offset_reset: earliest
+        framing:
+          method: bytes
+        decoding:
+          codec: bytes
+    sinks:
+      victoriametrics:
+        type: http
+        inputs: [kafka]
+        uri: {{ .Values.vector.victoriaMetricsEndpoint | default (printf "http://%s:8428/opentelemetry/v1/metrics" $victoria) | quote }}
+        method: post
+        request:
+          headers:
+            Content-Type: application/x-protobuf
+          concurrency: 1
+        # Each Kafka value is an entire OTLP request. Preserve its bytes and boundaries.
+        batch:
+          max_events: 1
+        framing:
+          method: bytes
+        encoding:
+          codec: raw_message
+        acknowledgements:
+          enabled: true
+        healthcheck:
+          enabled: false

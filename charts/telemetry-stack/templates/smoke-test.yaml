@@ -1,0 +1,44 @@
+{{- if and .Values.victoriaMetrics.enabled (not .Values.vector.victoriaMetricsEndpoint) (not .Values.app.otlpMetricsEndpoint) -}}
+{{- $victoria := include "telemetry-stack.name" (dict "root" . "component" "victoriametrics") -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "telemetry-stack.name" (dict "root" . "component" "smoke-test") }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  automountServiceAccountToken: false
+  containers:
+    - name: query
+      image: {{ .Values.app.image | quote }}
+      imagePullPolicy: {{ .Values.app.imagePullPolicy }}
+      command: ["python", "-u", "-c"]
+      args:
+        - |
+          import json
+          import time
+          from urllib.parse import urlencode
+          from urllib.request import urlopen
+
+          query = urlencode({
+              "match[]": "demo_uptime_seconds",
+              "start": str(time.time()),
+          })
+          url = "http://{{ $victoria }}:8428/api/v1/export?" + query
+          deadline = time.monotonic() + 60
+          while time.monotonic() < deadline:
+              try:
+                  with urlopen(url, timeout=5) as response:
+                      for line in response:
+                          timestamps = json.loads(line)["timestamps"]
+                          if len(set(timestamps)) >= 3:
+                              print("VictoriaMetrics stored at least three fresh uptime samples")
+                              raise SystemExit(0)
+              except OSError as error:
+                  print(f"Waiting for VictoriaMetrics ({error})")
+              time.sleep(2)
+          raise SystemExit("Expected at least three fresh demo_uptime_seconds samples")
+{{- end }}

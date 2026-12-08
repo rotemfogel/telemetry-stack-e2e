@@ -1,0 +1,6 @@
+apiVersion: v2
+name: telemetry-stack
+description: A Python OTLP metrics demo with OpenTelemetry Collector, Kafka, Vector, and VictoriaMetrics
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,27 @@
+{{- $app := dict "root" . "component" "app" -}}
+{{- $collector := include "telemetry-stack.name" (dict "root" . "component" "collector") -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "telemetry-stack.name" $app }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "telemetry-stack.selector" $app | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry-stack.selector" $app | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: app
+          image: {{ .Values.app.image | quote }}
+          imagePullPolicy: {{ .Values.app.imagePullPolicy }}
+          env:
+            - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+              value: {{ .Values.app.otlpMetricsEndpoint | default (printf "http://%s:4318/v1/metrics" $collector) | quote }}
+            {{- with .Values.app.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}

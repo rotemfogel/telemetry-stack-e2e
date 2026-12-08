@@ -1,0 +1,24 @@
+{{- $collector := dict "root" . "component" "collector" -}}
+{{- $kafka := include "telemetry-stack.name" (dict "root" . "component" "kafka") -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "telemetry-stack.name" $collector }}
+data:
+  collector.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      kafka:
+        brokers: [{{ printf "%s:9092" $kafka | quote }}]
+        metrics:
+          topic: {{ .Values.kafka.topic | quote }}
+          encoding: otlp_proto
+    service:
+      pipelines:
+        metrics:
+          receivers: [otlp]
+          exporters: [kafka]

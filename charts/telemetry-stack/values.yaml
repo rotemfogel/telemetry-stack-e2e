@@ -1,0 +1,24 @@
+app:
+  image: telemetry-stack-e2e:0.1.0
+  imagePullPolicy: IfNotPresent
+  # Full OTLP/HTTP metrics URL. Empty uses the Collector Service in this release.
+  otlpMetricsEndpoint: ""
+  extraEnv: []
+
+collector:
+  image: otel/opentelemetry-collector-contrib:0.166.0
+  # Use LoadBalancer for an OTLP endpoint reachable from outside the cluster.
+  serviceType: ClusterIP
+
+kafka:
+  image: apache/kafka:4.3.1
+  topic: otlp_metrics
+
+vector:
+  image: timberio/vector:0.63.0-alpine
+  # Full VictoriaMetrics OTLP/HTTP metrics URL. Empty uses the bundled instance.
+  victoriaMetricsEndpoint: ""
+
+victoriaMetrics:
+  enabled: true
+  image: victoriametrics/victoria-metrics:v1.158.0

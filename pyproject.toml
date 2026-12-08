@@ -1,0 +1,17 @@
+[project]
+name = "telemetry-stack-e2e"
+version = "0.1.0"
+description = "Emit a demo OpenTelemetry metric once per second"
+readme = "README.md"
+authors = [
+    { name = "Rotem Fogel", email = "rfogel@nvidia.com" }
+]
+requires-python = ">=3.13"
+dependencies = ["opentelemetry-exporter-otlp-proto-http>=1.39,<2"]
+
+[project.scripts]
+telemetry-stack-e2e = "telemetry_stack_e2e:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"

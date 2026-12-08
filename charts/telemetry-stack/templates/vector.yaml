@@ -1,0 +1,31 @@
+{{- $vector := dict "root" . "component" "vector" -}}
+{{- $name := include "telemetry-stack.name" $vector -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "telemetry-stack.selector" $vector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry-stack.selector" $vector | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/vector-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: vector
+          image: {{ .Values.vector.image | quote }}
+          args: ["--config", "/etc/telemetry-vector/vector.yaml"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/telemetry-vector
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}

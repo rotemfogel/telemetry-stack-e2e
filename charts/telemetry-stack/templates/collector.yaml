@@ -1,0 +1,50 @@
+{{- $collector := dict "root" . "component" "collector" -}}
+{{- $name := include "telemetry-stack.name" $collector -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: {{ .Values.collector.serviceType }}
+  selector:
+    {{- include "telemetry-stack.selector" $collector | nindent 4 }}
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "telemetry-stack.selector" $collector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry-stack.selector" $collector | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/collector-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: {{ .Values.collector.image | quote }}
+          args: ["--config=/etc/otel/collector.yaml"]
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+          readinessProbe:
+            tcpSocket:
+              port: otlp-http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}

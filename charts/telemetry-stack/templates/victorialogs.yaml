@@ -1,0 +1,48 @@
+{{- $victoria := dict "root" . "component" "victorialogs" -}}
+{{- $name := include "telemetry-stack.name" $victoria -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    {{- include "telemetry-stack.selector" $victoria | nindent 4 }}
+  ports:
+    - name: http
+      port: 9428
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "telemetry-stack.selector" $victoria | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry-stack.selector" $victoria | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: victorialogs
+          image: {{ .Values.victoriaLogs.image | quote }}
+          args: ["-storageDataPath=/storage", "-retentionPeriod=1d"]
+          ports:
+            - name: http
+              containerPort: 9428
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /storage
+      volumes:
+        - name: data
+          emptyDir: {}

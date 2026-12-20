@@ -11,14 +11,32 @@ data:
         protocols:
           http:
             endpoint: 0.0.0.0:4318
+    processors:
+      # Kafka path: batches of 800-1000 records.
+      batch/metrics:
+        send_batch_size: 800
+        send_batch_max_size: 1000
+      batch/logs:
+        send_batch_size: 800
+        send_batch_max_size: 1000
     exporters:
       kafka:
+        producer:
+          compression: zstd
         brokers: [{{ printf "%s:9092" $kafka | quote }}]
         metrics:
           topic: {{ .Values.kafka.topic | quote }}
-          encoding: otlp_proto
+          encoding: otlp_json
+        logs:
+          topic: {{ .Values.kafka.logsTopic | quote }}
+          encoding: otlp_json
     service:
       pipelines:
         metrics:
           receivers: [otlp]
+          processors: [batch/metrics]
+          exporters: [kafka]
+        logs:
+          receivers: [otlp]
+          processors: [batch/logs]
           exporters: [kafka]

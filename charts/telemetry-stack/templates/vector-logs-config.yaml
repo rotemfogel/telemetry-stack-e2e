@@ -1,0 +1,39 @@
+{{- $vl := dict "root" . "component" "vector-logs" -}}
+{{- $kafka := include "telemetry-stack.name" (dict "root" . "component" "kafka") -}}
+{{- $victoria := include "telemetry-stack.name" (dict "root" . "component" "victorialogs") -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "telemetry-stack.name" $vl }}
+data:
+  vector-logs.yaml: |
+    sources:
+      kafka:
+        type: kafka
+        bootstrap_servers: {{ printf "%s:9092" $kafka | quote }}
+        group_id: {{ include "telemetry-stack.name" $vl | quote }}
+        topics: [{{ .Values.kafka.logsTopic | quote }}]
+        auto_offset_reset: earliest
+        decoding:
+          codec: json
+    sinks:
+      victorialogs:
+        type: opentelemetry
+        inputs: [kafka]
+        protocol:
+          type: http
+          uri: {{ printf "http://%s:9428/insert/opentelemetry/v1/logs" $victoria | quote }}
+          method: post
+          # Each Kafka value is one OTLP/JSON request; the otlp codec re-encodes it unchanged as OTLP protobuf,
+          # the only OTLP encoding VictoriaMetrics and VictoriaLogs accept.
+          encoding:
+            codec: otlp
+          framing:
+            method: bytes
+          compression: gzip
+          batch:
+            max_events: 1
+          request:
+            retry_max_duration_secs: 300
+            headers:
+              AccountID: "0"

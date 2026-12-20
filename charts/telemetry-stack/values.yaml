@@ -3,6 +3,10 @@ app:
   imagePullPolicy: IfNotPresent
   # Full OTLP/HTTP metrics URL. Empty uses the Collector Service in this release.
   otlpMetricsEndpoint: ""
+  # Full OTLP/HTTP logs URL. Empty uses the Collector Service in this release.
+  otlpLogsEndpoint: ""
+  # Python auto-instrumentation image injected by the OpenTelemetry Operator. Empty uses the operator's default.
+  autoInstrumentationImage: ""
   extraEnv: []
 
 collector:
@@ -13,6 +17,7 @@ collector:
 kafka:
   image: apache/kafka:4.3.1
   topic: otlp_metrics
+  logsTopic: otlp_logs
 
 vector:
   image: timberio/vector:0.63.0-alpine
@@ -22,3 +27,6 @@ vector:
 victoriaMetrics:
   enabled: true
   image: victoriametrics/victoria-metrics:v1.158.0
+
+victoriaLogs:
+  image: victoriametrics/victoria-logs:v1.55.0

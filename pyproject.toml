@@ -7,7 +7,14 @@ authors = [
     { name = "Rotem Fogel", email = "rfogel@nvidia.com" }
 ]
 requires-python = ">=3.13"
-dependencies = ["opentelemetry-exporter-otlp-proto-http>=1.39,<2"]
+dependencies = ["opentelemetry-api>=1.39,<2"]
+
+[project.optional-dependencies]
+# SDK + OTLP exporter for running under `opentelemetry-instrument` where no operator injects them.
+sdk = [
+    "opentelemetry-distro",
+    "opentelemetry-exporter-otlp-proto-http>=1.39,<2",
+]
 
 [project.scripts]
 telemetry-stack-e2e = "telemetry_stack_e2e:main"

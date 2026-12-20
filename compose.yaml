@@ -1,0 +1,176 @@
+# Local stack without k8s: app -> collector -> kafka -> vector-metrics/vector-logs -> victoriametrics/victorialogs
+# Needs Docker Compose >= 2.23 (inline `configs.content`).
+services:
+  app:
+    build:
+      context: .
+      args:
+        UV_SYNC_EXTRA: --extra sdk
+    # No operator here: the bundled SDK is configured by opentelemetry-instrument.
+    entrypoint: [opentelemetry-instrument, telemetry-stack-e2e]
+    environment:
+      OTEL_SERVICE_NAME: telemetry-stack-e2e
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_TRACES_EXPORTER: none
+      OTEL_METRIC_EXPORT_INTERVAL: "1000"
+    depends_on: [collector]
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: [--config=/etc/collector.yaml]
+    configs: [{ source: collector, target: /etc/collector.yaml }]
+    ports: ["4318:4318"]
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  kafka:
+    image: apache/kafka:4.3.1
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      # PLAINTEXT (9092) is for containers; EXTERNAL (9094) is for the host.
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: "1"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ["9094:9094"]
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  vector-metrics:
+    image: timberio/vector:0.63.0-alpine
+    command: [--config, /etc/vector-metrics.yaml]
+    configs: [{ source: vector-metrics, target: /etc/vector-metrics.yaml }]
+    depends_on:
+      kafka: { condition: service_healthy }
+      victoriametrics: { condition: service_started }
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    ports: ["8428:8428"]
+
+  vector-logs:
+    image: timberio/vector:0.63.0-alpine
+    command: [--config, /etc/vector-logs.yaml]
+    configs: [{ source: vector-logs, target: /etc/vector-logs.yaml }]
+    depends_on:
+      kafka: { condition: service_healthy }
+      victorialogs: { condition: service_started }
+
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.55.0
+    ports: ["9428:9428"]
+
+configs:
+  collector:
+    content: |
+      receivers:
+        otlp:
+          protocols:
+            http:
+              endpoint: 0.0.0.0:4318
+      processors:
+        # Kafka path: batches of 800-1000 records.
+        batch/metrics:
+          send_batch_size: 800
+          send_batch_max_size: 1000
+        batch/logs:
+          send_batch_size: 800
+          send_batch_max_size: 1000
+      exporters:
+        kafka:
+          producer:
+            compression: zstd
+          brokers: ["kafka:9092"]
+          metrics:
+            topic: otlp_metrics
+            encoding: otlp_json
+          logs:
+            topic: otlp_logs
+            encoding: otlp_json
+      service:
+        pipelines:
+          metrics:
+            receivers: [otlp]
+            processors: [batch/metrics]
+            exporters: [kafka]
+          logs:
+            receivers: [otlp]
+            processors: [batch/logs]
+            exporters: [kafka]
+  vector-metrics:
+    content: |
+      sources:
+        kafka:
+          type: kafka
+          bootstrap_servers: "kafka:9092"
+          group_id: vector
+          topics: [otlp_metrics]
+          auto_offset_reset: earliest
+          decoding:
+            codec: json
+      sinks:
+        victoriametrics:
+          type: opentelemetry
+          inputs: [kafka]
+          protocol:
+            type: http
+            uri: http://victoriametrics:8428/opentelemetry/v1/metrics
+            method: post
+            # Each Kafka value is one OTLP/JSON request; the otlp codec re-encodes it unchanged as OTLP protobuf,
+            # the only OTLP encoding VictoriaMetrics and VictoriaLogs accept.
+            encoding:
+              codec: otlp
+            framing:
+              method: bytes
+            compression: gzip
+            batch:
+              max_events: 1
+            request:
+              retry_max_duration_secs: 300
+  vector-logs:
+    content: |
+      sources:
+        kafka:
+          type: kafka
+          bootstrap_servers: "kafka:9092"
+          group_id: vector-logs
+          topics: [otlp_logs]
+          auto_offset_reset: earliest
+          decoding:
+            codec: json
+      sinks:
+        victorialogs:
+          type: opentelemetry
+          inputs: [kafka]
+          protocol:
+            type: http
+            uri: http://victorialogs:9428/insert/opentelemetry/v1/logs
+            method: post
+            # Each Kafka value is one OTLP/JSON request; the otlp codec re-encodes it unchanged as OTLP protobuf,
+            # the only OTLP encoding VictoriaMetrics and VictoriaLogs accept.
+            encoding:
+              codec: otlp
+            framing:
+              method: bytes
+            compression: gzip
+            batch:
+              max_events: 1
+            request:
+              retry_max_duration_secs: 300
+              headers:
+                AccountID: "0"

@@ -13,6 +13,9 @@ spec:
     metadata:
       labels:
         {{- include "telemetry-stack.selector" $app | nindent 8 }}
+      annotations:
+        # The OpenTelemetry Operator injects the Python SDK and OTLP exporter; the app only uses the API.
+        instrumentation.opentelemetry.io/inject-python: {{ include "telemetry-stack.name" (dict "root" . "component" "instrumentation") | quote }}
     spec:
       automountServiceAccountToken: false
       containers:
@@ -20,8 +23,12 @@ spec:
           image: {{ .Values.app.image | quote }}
           imagePullPolicy: {{ .Values.app.imagePullPolicy }}
           env:
+            - name: OTEL_SERVICE_NAME
+              value: telemetry-stack-e2e
             - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
               value: {{ .Values.app.otlpMetricsEndpoint | default (printf "http://%s:4318/v1/metrics" $collector) | quote }}
+            - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+              value: {{ .Values.app.otlpLogsEndpoint | default (printf "http://%s:4318/v1/logs" $collector) | quote }}
             {{- with .Values.app.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

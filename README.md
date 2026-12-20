@@ -6,7 +6,16 @@ The Python app exports `demo_uptime_seconds` as an OpenTelemetry gauge once per 
 Python emitter → OpenTelemetry Collector → Kafka → Vector → VictoriaMetrics
 ```
 
-The Collector writes OTLP protobuf to the `otlp_metrics` topic on a single Kafka broker in KRaft mode. Vector posts each Kafka value as one protobuf request to VictoriaMetrics. Kafka and the bundled VictoriaMetrics instance use pod-local storage, which is discarded when their pods are replaced.
+The path is JSON up to Vector and OTLP protobuf for the last hop. The app uses custom OTLP/HTTP JSON exporters (`json_exporters.py`), because the stock Python exporters only send protobuf. The Collector batches records and writes zstd-compressed OTLP JSON to the `otlp_metrics` and `otlp_logs` topics on a single Kafka broker in KRaft mode. Two Vector instances, one per topic, read each OTLP JSON request and forward it unchanged, with no transform, through the `otlp` codec to VictoriaMetrics (`/opentelemetry/v1/metrics`) and VictoriaLogs (`/insert/opentelemetry/v1/logs`). That hop is gzip-compressed OTLP protobuf, because both stores reject OTLP JSON. Kafka, VictoriaMetrics, and VictoriaLogs use pod-local storage, which is discarded when their pods are replaced.
+
+## Run locally with Docker Compose
+
+```sh
+docker compose up -d --build --wait
+curl -fsSG http://127.0.0.1:8428/api/v1/export --data-urlencode 'match[]=demo_uptime_seconds' --data-urlencode 'start=-30s'
+curl -fsS http://127.0.0.1:9428/select/logsql/query -d 'query=*' -d 'limit=3'
+docker compose down
+```
 
 ## Run locally on kind
 

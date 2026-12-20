@@ -1,0 +1,22 @@
+{{- $collector := include "telemetry-stack.name" (dict "root" . "component" "collector") -}}
+# Requires the OpenTelemetry Operator (and its CRDs) in the cluster.
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata:
+  name: {{ include "telemetry-stack.name" (dict "root" . "component" "instrumentation") }}
+spec:
+  exporter:
+    endpoint: {{ printf "http://%s:4318" $collector | quote }}
+  python:
+    {{- with .Values.app.autoInstrumentationImage }}
+    image: {{ . | quote }}
+    {{- end }}
+    env:
+      - name: OTEL_METRICS_EXPORTER
+        value: otlp
+      - name: OTEL_LOGS_EXPORTER
+        value: otlp
+      - name: OTEL_TRACES_EXPORTER
+        value: none
+      - name: OTEL_METRIC_EXPORT_INTERVAL
+        value: "1000"

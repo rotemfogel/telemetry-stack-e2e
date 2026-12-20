@@ -4,7 +4,9 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
-RUN uv sync --locked --no-dev --no-editable
+# Set to "--extra sdk" to bundle the SDK and OTLP exporter (Compose); on k8s the operator injects them.
+ARG UV_SYNC_EXTRA=""
+RUN uv sync --locked --no-dev --no-editable $UV_SYNC_EXTRA
 
 ENV PATH="/app/.venv/bin:$PATH"
 USER 10001:10001

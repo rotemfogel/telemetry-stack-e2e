@@ -3,14 +3,20 @@ import signal
 from threading import Event
 from time import monotonic
 
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry import metrics
+from opentelemetry._logs import SeverityNumber, get_logger
 from opentelemetry.metrics import CallbackOptions, Observation
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource
+
+NAME = "telemetry-stack-e2e"
 
 
 def main() -> None:
+    """Emit a gauge and a log every second through the OpenTelemetry API.
+
+    The SDK and OTLP exporters are not configured here: on Kubernetes the
+    OpenTelemetry Operator injects them, elsewhere run under
+    `opentelemetry-instrument` (see the `sdk` extra).
+    """
     logging.basicConfig(level=logging.INFO)
     stop = Event()
 
@@ -25,25 +31,18 @@ def main() -> None:
     def observe_uptime(_options: CallbackOptions) -> list[Observation]:
         return [Observation(monotonic() - started)]
 
-    provider = MeterProvider(
-        resource=Resource.create({"service.name": "telemetry-stack-e2e"}),
-        metric_readers=[
-            PeriodicExportingMetricReader(
-                OTLPMetricExporter(),
-                export_interval_millis=1000,
-            )
-        ],
-        shutdown_on_exit=False,
+    metrics.get_meter(NAME).create_observable_gauge(
+        "demo_uptime_seconds",
+        callbacks=[observe_uptime],
+        unit="s",
+        description="Time since the demo emitter started",
     )
-    try:
-        meter = provider.get_meter("telemetry-stack-e2e")
-        meter.create_observable_gauge(
-            "demo_uptime_seconds",
-            callbacks=[observe_uptime],
-            unit="s",
-            description="Time since the demo emitter started",
+    otel_logger = get_logger(NAME)
+    logging.info("Emitting demo_uptime_seconds and a log every second")
+    while not stop.wait(1):
+        otel_logger.emit(
+            severity_number=SeverityNumber.INFO,
+            severity_text="INFO",
+            body="demo heartbeat",
+            attributes={"uptime_seconds": monotonic() - started},
         )
-        logging.info("Exporting demo_uptime_seconds via OTLP/HTTP every second")
-        stop.wait()
-    finally:
-        provider.shutdown()
